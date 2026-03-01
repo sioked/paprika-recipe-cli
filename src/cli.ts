@@ -586,7 +586,7 @@ program
           console.log(`${style.bold(aisle)}:`);
           for (const item of aisleItems) {
             const qty = item.quantity ? style.dim(` (${item.quantity})`) : "";
-            console.log(`  • ${item.name}${qty}`);
+            console.log(`  • ${item.ingredient}${qty}`);
           }
         }
       }
@@ -613,7 +613,7 @@ program
 
       try {
         const result = await client.addPantryItem({
-          name,
+          ingredient: name,
           quantity: options.quantity,
           aisle: options.aisle,
         });
@@ -646,9 +646,9 @@ program
       let item = items.find((i) => i.uid === identifier);
       if (!item) {
         const lower = identifier.toLowerCase();
-        item = items.find((i) => i.name.toLowerCase() === lower);
+        item = items.find((i) => i.ingredient.toLowerCase() === lower);
         if (!item) {
-          item = items.find((i) => i.name.toLowerCase().includes(lower));
+          item = items.find((i) => i.ingredient.toLowerCase().includes(lower));
         }
       }
 
@@ -659,13 +659,13 @@ program
 
       const result = await client.updatePantryItem({
         ...item,
-        in_pantry: false,
+        in_stock: false,
       });
 
       if (options.json) {
         console.log(JSON.stringify(result, null, 2));
       } else {
-        printSuccess(`Removed "${item.name}" from pantry.`);
+        printSuccess(`Removed "${item.ingredient}" from pantry.`);
       }
     } catch (error) {
       printError(error instanceof Error ? error.message : String(error));

@@ -87,16 +87,20 @@ export interface GroceryItemInput {
 
 export interface PantryItem {
   uid: string;
-  name: string;
+  ingredient: string;
   aisle: string;
   aisle_uid: string;
   quantity: string;
-  order_flag: number;
-  in_pantry: boolean;
+  in_stock: boolean;
+  purchase_date: string | null;
+  expiration_date: string | null;
+  has_expiration: boolean;
+  location_uid: string | null;
+  notes: string | null;
 }
 
 export interface PantryItemInput {
-  name: string;
+  ingredient: string;
   aisle?: string;
   quantity?: string;
 }

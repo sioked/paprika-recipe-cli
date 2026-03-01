@@ -310,12 +310,16 @@ export class PaprikaClient {
 
     const item: Record<string, unknown> = {
       uid,
-      name: input.name,
+      ingredient: input.ingredient,
       aisle: input.aisle ?? "",
       aisle_uid: aisleUid,
       quantity: input.quantity ?? "",
-      order_flag: 0,
-      in_pantry: true,
+      in_stock: true,
+      purchase_date: new Date().toISOString().split("T")[0] + " 00:00:00",
+      expiration_date: null,
+      has_expiration: false,
+      location_uid: null,
+      notes: null,
     };
     item.hash = PaprikaClient.calculateHash(item);
     const result = await this.syncUpload<boolean>("/sync/pantry/", item);
