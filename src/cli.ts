@@ -553,6 +553,127 @@ program
   });
 
 // ============================================
+// Pantry Commands
+// ============================================
+
+program
+  .command("pantry")
+  .description("Show pantry items")
+  .option("--json", "Output as JSON")
+  .action(async (options: { json?: boolean }) => {
+    const config = requireConfig();
+    const client = new PaprikaClient(config);
+
+    try {
+      const items = await client.getPantry();
+
+      if (options.json) {
+        console.log(JSON.stringify(items, null, 2));
+      } else if (items.length === 0) {
+        console.log("Pantry is empty.");
+      } else {
+        // Group by aisle
+        const byAisle = new Map<string, typeof items>();
+        for (const item of items) {
+          const aisle = item.aisle || "Uncategorized";
+          const existing = byAisle.get(aisle) ?? [];
+          existing.push(item);
+          byAisle.set(aisle, existing);
+        }
+
+        console.log(`\nPantry (${items.length} items):\n`);
+        for (const [aisle, aisleItems] of [...byAisle.entries()].sort()) {
+          console.log(`${style.bold(aisle)}:`);
+          for (const item of aisleItems) {
+            const qty = item.quantity ? style.dim(` (${item.quantity})`) : "";
+            console.log(`  • ${item.name}${qty}`);
+          }
+        }
+      }
+    } catch (error) {
+      printError(error instanceof Error ? error.message : String(error));
+      process.exit(ExitCode.Failure);
+    }
+  });
+
+program
+  .command("pantry:add")
+  .description("Add an item to the pantry")
+  .argument("<name>", "Item name")
+  .option("--quantity <quantity>", "Quantity")
+  .option("--aisle <aisle>", "Aisle/category")
+  .option("--json", "Output as JSON")
+  .action(
+    async (
+      name: string,
+      options: { quantity?: string; aisle?: string; json?: boolean }
+    ) => {
+      const config = requireConfig();
+      const client = new PaprikaClient(config);
+
+      try {
+        const result = await client.addPantryItem({
+          name,
+          quantity: options.quantity,
+          aisle: options.aisle,
+        });
+
+        if (options.json) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          const qty = options.quantity ? ` (${options.quantity})` : "";
+          printSuccess(`Added "${name}${qty}" to pantry.`);
+        }
+      } catch (error) {
+        printError(error instanceof Error ? error.message : String(error));
+        process.exit(ExitCode.Failure);
+      }
+    }
+  );
+
+program
+  .command("pantry:remove")
+  .description("Remove an item from the pantry")
+  .argument("<identifier>", "Item name (partial match) or UID")
+  .option("--json", "Output as JSON")
+  .action(async (identifier: string, options: { json?: boolean }) => {
+    const config = requireConfig();
+    const client = new PaprikaClient(config);
+
+    try {
+      const items = await client.getPantry();
+
+      let item = items.find((i) => i.uid === identifier);
+      if (!item) {
+        const lower = identifier.toLowerCase();
+        item = items.find((i) => i.name.toLowerCase() === lower);
+        if (!item) {
+          item = items.find((i) => i.name.toLowerCase().includes(lower));
+        }
+      }
+
+      if (!item) {
+        printError(`No pantry item found matching "${identifier}"`);
+        process.exit(ExitCode.Failure);
+      }
+
+      const result = await client.updatePantryItem({
+        ...item,
+        in_pantry: false,
+      });
+
+      if (options.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        printSuccess(`Removed "${item.name}" from pantry.`);
+      }
+    } catch (error) {
+      printError(error instanceof Error ? error.message : String(error));
+      process.exit(ExitCode.Failure);
+    }
+  });
+
+// ============================================
 // Meal Write Commands
 // ============================================
 

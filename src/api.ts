@@ -15,6 +15,8 @@ import type {
   MealInput,
   GroceryItem,
   GroceryItemInput,
+  PantryItem,
+  PantryItemInput,
   Category,
   ApiResponse,
 } from "./types.js";
@@ -282,6 +284,57 @@ export class PaprikaClient {
   }
 
   /**
+   * Get all pantry items
+   */
+  async getPantry(): Promise<PantryItem[]> {
+    return this.request<PantryItem[]>("/sync/pantry/");
+  }
+
+  /**
+   * Add a new pantry item
+   */
+  async addPantryItem(input: PantryItemInput): Promise<boolean> {
+    const uid = PaprikaClient.generateUid();
+
+    let aisleUid = "";
+    if (input.aisle) {
+      const existing = await this.getPantry();
+      const lowerAisle = input.aisle.toLowerCase();
+      const match = existing.find(
+        (i) => i.aisle.toLowerCase() === lowerAisle && i.aisle_uid
+      );
+      if (match) {
+        aisleUid = match.aisle_uid;
+      }
+    }
+
+    const item: Record<string, unknown> = {
+      uid,
+      name: input.name,
+      aisle: input.aisle ?? "",
+      aisle_uid: aisleUid,
+      quantity: input.quantity ?? "",
+      order_flag: 0,
+      in_pantry: true,
+    };
+    item.hash = PaprikaClient.calculateHash(item);
+    const result = await this.syncUpload<boolean>("/sync/pantry/", item);
+    await this.notify();
+    return result;
+  }
+
+  /**
+   * Update a pantry item
+   */
+  async updatePantryItem(item: PantryItem): Promise<boolean> {
+    const data = { ...item } as Record<string, unknown>;
+    data.hash = PaprikaClient.calculateHash(data);
+    const result = await this.syncUpload<boolean>("/sync/pantry/", data);
+    await this.notify();
+    return result;
+  }
+
+  /**
    * Search recipes by name (local filter after fetching all)
    */
   async searchRecipes(query: string): Promise<Recipe[]> {
@@ -331,10 +384,25 @@ export class PaprikaClient {
   }
 
   /**
-   * Add a new grocery item
+   * Add a new grocery item.
+   * Automatically resolves aisle name to aisle_uid by looking up existing grocery items.
    */
   async addGroceryItem(input: GroceryItemInput): Promise<boolean> {
     const uid = PaprikaClient.generateUid();
+
+    // Resolve aisle_uid from aisle name if provided
+    let aisleUid = "";
+    if (input.aisle) {
+      const existing = await this.getGroceries();
+      const lowerAisle = input.aisle.toLowerCase();
+      const match = existing.find(
+        (i) => i.aisle.toLowerCase() === lowerAisle && i.aisle_uid
+      );
+      if (match) {
+        aisleUid = match.aisle_uid;
+      }
+    }
+
     const item: Record<string, unknown> = {
       uid,
       name: input.quantity ? `${input.quantity} ${input.name}` : input.name,
@@ -342,7 +410,7 @@ export class PaprikaClient {
       recipe_uid: null,
       recipe: null,
       aisle: input.aisle ?? "",
-      aisle_uid: "",
+      aisle_uid: aisleUid,
       quantity: input.quantity ?? "",
       purchased: false,
       order_flag: 0,

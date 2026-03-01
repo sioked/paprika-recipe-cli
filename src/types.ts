@@ -85,6 +85,22 @@ export interface GroceryItemInput {
   instruction?: string;
 }
 
+export interface PantryItem {
+  uid: string;
+  name: string;
+  aisle: string;
+  aisle_uid: string;
+  quantity: string;
+  order_flag: number;
+  in_pantry: boolean;
+}
+
+export interface PantryItemInput {
+  name: string;
+  aisle?: string;
+  quantity?: string;
+}
+
 export interface Category {
   uid: string;
   name: string;
