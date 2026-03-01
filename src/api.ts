@@ -4,13 +4,17 @@
  * REST client for Paprika Recipe Manager cloud sync API.
  */
 
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import type {
   PaprikaConfig,
   Recipe,
   RecipeStub,
   Meal,
+  MealInput,
   GroceryItem,
+  GroceryItemInput,
   Category,
   ApiResponse,
 } from "./types.js";
@@ -116,6 +120,108 @@ export class PaprikaClient {
   }
 
   /**
+   * Generate a new UID in Paprika format (uppercase UUID)
+   */
+  static generateUid(): string {
+    return randomUUID().toUpperCase();
+  }
+
+  /**
+   * Calculate a hash for a data object (used for sync)
+   */
+  private static calculateHash(data: Record<string, unknown>): string {
+    const copy = { ...data };
+    delete copy.hash;
+    return createHash("sha256")
+      .update(JSON.stringify(copy, Object.keys(copy).sort()))
+      .digest("hex");
+  }
+
+  /**
+   * POST a sync object to a collection endpoint.
+   * Paprika expects gzip-compressed JSON array as multipart file upload.
+   * For recipes, use the individual endpoint /sync/recipe/{uid}/ with a single object.
+   * For groceries/meals, use the collection endpoint /sync/groceries/ or /sync/meals/ with an array.
+   */
+  private async syncUpload<T>(
+    endpoint: string,
+    data: Record<string, unknown> | Record<string, unknown>[],
+    { asArray = true }: { asArray?: boolean } = {}
+  ): Promise<T> {
+    const token = await this.login();
+    const url = `${BASE_URL}${endpoint}`;
+
+    const payload = asArray && !Array.isArray(data) ? [data] : data;
+    const gzipped = gzipSync(Buffer.from(JSON.stringify(payload), "utf-8"));
+
+    // Build multipart form data
+    const boundary = `----PaprikaCLI${Date.now()}`;
+    const parts: Buffer[] = [];
+
+    parts.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="data"; filename="data.gz"\r\nContent-Type: application/gzip\r\n\r\n`
+      )
+    );
+    parts.push(gzipped);
+    parts.push(Buffer.from(`\r\n--${boundary}--\r\n`));
+
+    const body = Buffer.concat(parts);
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": `multipart/form-data; boundary=${boundary}`,
+      },
+      body,
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`API error ${response.status}: ${text}`);
+    }
+
+    const buffer = await response.arrayBuffer();
+    let responseData: string;
+
+    try {
+      const decompressed = gunzipSync(Buffer.from(buffer));
+      responseData = decompressed.toString("utf-8");
+    } catch {
+      responseData = Buffer.from(buffer).toString("utf-8");
+    }
+
+    const parsed = JSON.parse(responseData) as ApiResponse<T>;
+
+    if (parsed.error) {
+      throw new Error(`Paprika API error: ${parsed.error.message}`);
+    }
+
+    return parsed.result;
+  }
+
+  /**
+   * Notify Paprika apps that changes have occurred (triggers sync)
+   */
+  async notify(): Promise<void> {
+    const token = await this.login();
+    const url = `${BASE_URL}/sync/notify/`;
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`Notify failed (${response.status}): ${text}`);
+    }
+  }
+
+  /**
    * Get list of all recipe stubs (uid + hash only)
    */
   async getRecipeList(): Promise<RecipeStub[]> {
@@ -204,5 +310,89 @@ export class PaprikaClient {
       r.name.toLowerCase().includes(lowerName)
     );
     return partial ?? null;
+  }
+
+  // ============================================
+  // Write Operations
+  // ============================================
+
+  /**
+   * Update a grocery item (e.g., mark as purchased)
+   */
+  async updateGroceryItem(item: GroceryItem): Promise<boolean> {
+    const data = { ...item } as Record<string, unknown>;
+    data.hash = PaprikaClient.calculateHash(data);
+    const result = await this.syncUpload<boolean>(
+      "/sync/groceries/",
+      data
+    );
+    await this.notify();
+    return result;
+  }
+
+  /**
+   * Add a new grocery item
+   */
+  async addGroceryItem(input: GroceryItemInput): Promise<boolean> {
+    const uid = PaprikaClient.generateUid();
+    const item: Record<string, unknown> = {
+      uid,
+      name: input.quantity ? `${input.quantity} ${input.name}` : input.name,
+      ingredient: input.ingredient ?? input.name,
+      recipe_uid: null,
+      recipe: null,
+      aisle: input.aisle ?? "",
+      aisle_uid: "",
+      quantity: input.quantity ?? "",
+      purchased: false,
+      order_flag: 0,
+      instruction: input.instruction ?? "",
+      separate: false,
+      list_uid: input.list_uid ?? "",
+    };
+    item.hash = PaprikaClient.calculateHash(item);
+    const result = await this.syncUpload<boolean>(
+      "/sync/groceries/",
+      item
+    );
+    await this.notify();
+    return result;
+  }
+
+  /**
+   * Add a meal to the meal plan
+   */
+  async addMeal(input: MealInput): Promise<boolean> {
+    const uid = PaprikaClient.generateUid();
+    const meal: Record<string, unknown> = {
+      uid,
+      name: input.name,
+      date: input.date,
+      type: input.type,
+      recipe_uid: input.recipe_uid ?? null,
+      order_flag: 0,
+    };
+    meal.hash = PaprikaClient.calculateHash(meal);
+    const result = await this.syncUpload<boolean>(
+      "/sync/meals/",
+      meal
+    );
+    await this.notify();
+    return result;
+  }
+
+  /**
+   * Upload/update a recipe
+   */
+  async uploadRecipe(recipe: Recipe): Promise<boolean> {
+    const data = { ...recipe } as Record<string, unknown>;
+    data.hash = PaprikaClient.calculateHash(data);
+    const result = await this.syncUpload<boolean>(
+      `/sync/recipe/${recipe.uid}/`,
+      data,
+      { asArray: false }
+    );
+    await this.notify();
+    return result;
   }
 }

@@ -53,15 +53,36 @@ export interface Meal {
   order_flag: number;
 }
 
+export interface MealInput {
+  name: string;
+  date: string; // YYYY-MM-DD
+  type: number; // 0=breakfast, 1=lunch, 2=dinner, 3=snack
+  recipe_uid?: string | null;
+}
+
 export interface GroceryItem {
   uid: string;
   name: string;
   ingredient: string;
   recipe_uid: string | null;
+  recipe: string | null;
   aisle: string;
+  aisle_uid: string;
   quantity: string;
   purchased: boolean;
   order_flag: number;
+  instruction: string;
+  separate: boolean;
+  list_uid: string;
+}
+
+export interface GroceryItemInput {
+  name: string;
+  ingredient?: string;
+  aisle?: string;
+  quantity?: string;
+  list_uid?: string;
+  instruction?: string;
 }
 
 export interface Category {

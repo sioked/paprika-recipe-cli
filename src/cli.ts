@@ -412,6 +412,222 @@ program
   });
 
 // ============================================
+// Grocery Write Commands
+// ============================================
+
+program
+  .command("grocery:add")
+  .description("Add an item to the grocery list")
+  .argument("<name>", "Item name")
+  .option("--quantity <quantity>", "Quantity")
+  .option("--aisle <aisle>", "Aisle/category")
+  .option("--list <list_uid>", "Target list UID")
+  .option("--json", "Output as JSON")
+  .action(
+    async (
+      name: string,
+      options: {
+        quantity?: string;
+        aisle?: string;
+        list?: string;
+        json?: boolean;
+      }
+    ) => {
+      const config = requireConfig();
+      const client = new PaprikaClient(config);
+
+      try {
+        const result = await client.addGroceryItem({
+          name,
+          quantity: options.quantity,
+          aisle: options.aisle,
+          list_uid: options.list,
+        });
+
+        if (options.json) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          const qty = options.quantity ? `${options.quantity} ` : "";
+          printSuccess(`Added "${qty}${name}" to grocery list.`);
+        }
+      } catch (error) {
+        printError(error instanceof Error ? error.message : String(error));
+        process.exit(ExitCode.Failure);
+      }
+    }
+  );
+
+program
+  .command("grocery:check")
+  .description("Mark a grocery item as purchased")
+  .argument("<identifier>", "Item name (partial match) or UID")
+  .option("--json", "Output as JSON")
+  .action(async (identifier: string, options: { json?: boolean }) => {
+    const config = requireConfig();
+    const client = new PaprikaClient(config);
+
+    try {
+      const items = await client.getGroceries();
+      const unpurchased = items.filter((i) => !i.purchased);
+
+      // Find by UID or name match
+      let item = unpurchased.find((i) => i.uid === identifier);
+      if (!item) {
+        const lower = identifier.toLowerCase();
+        item = unpurchased.find((i) => i.ingredient.toLowerCase() === lower || i.name.toLowerCase() === lower);
+        if (!item) {
+          item = unpurchased.find(
+            (i) =>
+              i.ingredient.toLowerCase().includes(lower) ||
+              i.name.toLowerCase().includes(lower)
+          );
+        }
+      }
+
+      if (!item) {
+        printError(`No unpurchased item found matching "${identifier}"`);
+        process.exit(ExitCode.Failure);
+      }
+
+      const result = await client.updateGroceryItem({
+        ...item,
+        purchased: true,
+      });
+
+      if (options.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        printSuccess(`Marked "${item.name}" as purchased.`);
+      }
+    } catch (error) {
+      printError(error instanceof Error ? error.message : String(error));
+      process.exit(ExitCode.Failure);
+    }
+  });
+
+program
+  .command("grocery:uncheck")
+  .description("Mark a grocery item as not purchased")
+  .argument("<identifier>", "Item name (partial match) or UID")
+  .option("--json", "Output as JSON")
+  .action(async (identifier: string, options: { json?: boolean }) => {
+    const config = requireConfig();
+    const client = new PaprikaClient(config);
+
+    try {
+      const items = await client.getGroceries();
+      const purchased = items.filter((i) => i.purchased);
+
+      let item = purchased.find((i) => i.uid === identifier);
+      if (!item) {
+        const lower = identifier.toLowerCase();
+        item = purchased.find((i) => i.ingredient.toLowerCase() === lower || i.name.toLowerCase() === lower);
+        if (!item) {
+          item = purchased.find(
+            (i) =>
+              i.ingredient.toLowerCase().includes(lower) ||
+              i.name.toLowerCase().includes(lower)
+          );
+        }
+      }
+
+      if (!item) {
+        printError(`No purchased item found matching "${identifier}"`);
+        process.exit(ExitCode.Failure);
+      }
+
+      const result = await client.updateGroceryItem({
+        ...item,
+        purchased: false,
+      });
+
+      if (options.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        printSuccess(`Marked "${item.name}" as not purchased.`);
+      }
+    } catch (error) {
+      printError(error instanceof Error ? error.message : String(error));
+      process.exit(ExitCode.Failure);
+    }
+  });
+
+// ============================================
+// Meal Write Commands
+// ============================================
+
+program
+  .command("meal:add")
+  .description("Add a meal to the meal plan")
+  .argument("<name>", "Meal name or recipe name")
+  .option("--date <date>", "Date (YYYY-MM-DD)", new Date().toISOString().split("T")[0])
+  .option(
+    "--type <type>",
+    "Meal type: breakfast, lunch, dinner, snack",
+    "dinner"
+  )
+  .option("--json", "Output as JSON")
+  .action(
+    async (
+      name: string,
+      options: { date: string; type: string; json?: boolean }
+    ) => {
+      const config = requireConfig();
+      const client = new PaprikaClient(config);
+
+      const mealTypes: Record<string, number> = {
+        breakfast: 0,
+        lunch: 1,
+        dinner: 2,
+        snack: 3,
+      };
+
+      const typeNum = mealTypes[options.type.toLowerCase()];
+      if (typeNum === undefined) {
+        printError(
+          `Invalid meal type: "${options.type}". Use: breakfast, lunch, dinner, snack`
+        );
+        process.exit(ExitCode.InvalidUsage);
+      }
+
+      try {
+        // Try to find a matching recipe to link
+        let recipeUid: string | null = null;
+        try {
+          const recipe = await client.findRecipeByName(name);
+          if (recipe) {
+            recipeUid = recipe.uid;
+            if (!options.json) {
+              console.log(style.dim(`Linked to recipe: ${recipe.name}`));
+            }
+          }
+        } catch {
+          // No matching recipe found, that's fine
+        }
+
+        const result = await client.addMeal({
+          name,
+          date: options.date,
+          type: typeNum,
+          recipe_uid: recipeUid,
+        });
+
+        if (options.json) {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          const mealTypeNames = ["Breakfast", "Lunch", "Dinner", "Snack"];
+          printSuccess(
+            `Added "${name}" as ${mealTypeNames[typeNum]} on ${options.date}.`
+          );
+        }
+      } catch (error) {
+        printError(error instanceof Error ? error.message : String(error));
+        process.exit(ExitCode.Failure);
+      }
+    }
+  );
+
+// ============================================
 // Category Commands
 // ============================================
 
